@@ -4,12 +4,38 @@ from requests import request
 from sklearn.cluster import KMeans
 import numpy as np
 from matplotlib import colors as mcolors
-from base64 import b64encode
+from base64 import b64encode, b64decode
+import os
+from functools import lru_cache
 
 def get_image_from_url(url: str) -> Image:
     """Download image from URL"""
     response = request("GET", url)
     return Image.open(BytesIO(response.content))
+
+
+# Helper to load the Mitr font from disk or from a base64 text file if the
+# binary is not present. This avoids failing when the repo stores the font
+# as base64 (e.g. `Mitr-Bold.ttf.b64.txt`). The result is cached to avoid
+# repeated decoding.
+@lru_cache(maxsize=8)
+def _load_truetype_font(size: int, font_path: str = "Mitr-Bold.ttf", b64_path: str = "Mitr-Bold.ttf.b64.txt"):
+    try:
+        # Prefer an actual .ttf file on disk
+        if os.path.exists(font_path):
+            return ImageFont.truetype(font_path, size, encoding="unic")
+
+        # Otherwise, try to read a base64 text file and load from bytes
+        if os.path.exists(b64_path):
+            with open(b64_path, "r") as f:
+                b64 = f.read()
+            data = b64decode(b64)
+            return ImageFont.truetype(BytesIO(data), size)
+    except Exception:
+        # If anything goes wrong, fall back to the default PIL bitmap font
+        pass
+
+    return ImageFont.load_default()
 
 
 def extract_colors(image, num_colors=5):
@@ -96,7 +122,7 @@ def create_album_composition(title: str, img: Image, colors: list) -> Image:
     
     # Add text above the smaller image
     draw = ImageDraw.Draw(composition)
-    font = ImageFont.truetype("Mitr-Bold.ttf", 60, encoding="unic")
+    font = _load_truetype_font(60)
     # font = ImageFont.load_default()
     
     # Calculate text position
@@ -115,9 +141,9 @@ def create_album_composition(title: str, img: Image, colors: list) -> Image:
     squares_y = small_y + small_size + 30
     
     # Font for square labels
-    number_font = ImageFont.truetype("Mitr-Bold.ttf", 20, encoding="unic")
-    hex_font = ImageFont.truetype("Mitr-Bold.ttf", 16, encoding="unic")
-    
+    number_font = _load_truetype_font(20)
+    hex_font = _load_truetype_font(16)
+
     for i, color in enumerate(colors):
         square_x = start_x + i * (square_size + space_between)
         draw.rounded_rectangle(
